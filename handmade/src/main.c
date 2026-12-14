@@ -76,16 +76,18 @@ static void pcie_power_off(void) {
 
 static void pcie_power_on(void) {
   REG_PCIE_PERST_CTRL  = PCIE_PERST_ASSERT;    // assert PERST#
+  REG_PHY_TIMER_CTRL_E764 = 0x00;
+  REG_PCIE_LANE_CTRL_C659 &= (uint8_t)~0x01;
   REG_TUNNEL_CTRL_B403 = 0x01;                 // cap advertised speed at Gen3 (intended)
   REG_TUNNEL_LINK_STATE &= (uint8_t)~0x01;     // clear tunnel link state (stock keeps bit 2)
   DPX = 0x01; REG_PHY_TLP_ROUTING |= PHY_TLP_ROUTING_ENABLE; DPX = 0x00;
   /* No rxphy lane commits (0x78AF-0x7BAF): they latch the lane config and
    * break training on this board. */
+  REG_CPU_CTRL_CA81 = 0x0E;                    // clear bit 0, required for training
+  REG_CPU_MODE_NEXT = 0x21;
   REG_HDDPC_CTRL |= 0x20;                      // enable 3.3V
   sleep(100);                                  // power settle: the slot device is not
                                                // ready to answer Detect for ~20-50ms
-  REG_CPU_CTRL_CA81 = 0x0E;                    // clear bit 0, required for training
-  REG_CPU_MODE_NEXT = 0x21;
   /* x2 link: disable lanes 2,3 (B431 is a lane-disable mask, bits 3..0 =
    * lanes 3..0).  Gen3 x2 measures ~1.66 GB/s, the same as Gen3 x4 — the
    * ASM completer caps ~1.68 GB/s either way — with better signal margin. */
