@@ -540,6 +540,8 @@ void main(void) {
   flash_init();
 
   usb_phy_tune();
+  REG_CPU_CTRL_CA81 = 0x0E;                    // clear bit 0, required before RXPLL reset
+  REG_CPU_MODE_NEXT = 0x21;
   usb_rxpll_calibrate();
 
   // PCIe TLP engine values that don't change + tuning
