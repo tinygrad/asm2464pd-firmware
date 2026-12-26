@@ -143,7 +143,13 @@ tlp_move:
     mov     r5, a
     addc    a, r7
     mov     r7, a
-    sjmp    tlp_check
+
+tlp_check:
+    mov     a, r4
+    cjne    a, 0x06, tlp_next
+    mov     a, r5
+    cjne    a, 0x07, tlp_next
+    ret
 
 tlp_next:
     cjne    r3, #0x20, tlp_next_copy
@@ -178,9 +184,3 @@ tlp_carry:                          ; from 0xB21A down to 0xB218, then from 0xB2
     cjne    a, #0x18, tlp_carry
     mov     dpl, #0x20
     sjmp    tlp_carry
-tlp_check:
-    mov     a, r4
-    cjne    a, 0x06, tlp_next
-    mov     a, r5
-    cjne    a, 0x07, tlp_next
-    ret
