@@ -11,6 +11,8 @@
 __sfr __at(0x93) DPX;   /* DPTR bank select — DPX=1 accesses internal PHY regs */
 __sfr __at(0xA8) IE;
 __sfr __at(0x88) TCON;
+__sfr __at(0x87) PCON;  /* bit 4: MOVX writes go to CODE RAM */
+__sfr __at(0xA0) P2;    /* page of MOVX @Ri */
 
 #define IE_EA   0x80
 #define IE_EX1  0x04
@@ -46,7 +48,6 @@ static uint32_t dma_dwords;    /* total dwords remaining for streaming transfer 
 #include "pcie_pio.h"
 #include "pcie_tuning.h"
 #include "i2c.h"
-#include "programs.h"
 
 /* Hardware status packet */
 typedef struct {
@@ -185,6 +186,32 @@ static void usb_rxpll_calibrate(void) {
   uart_puts("[CDRV fail]\n");
 }
 
+/*=== Programs of the host ===*/
+
+static volatile uint8_t run_req;
+
+static void load_data(uint16_t addr, uint8_t code) {
+  uint16_t n = ((uint16_t)REG_USB_SETUP_WLEN_H << 8) | REG_USB_SETUP_WLEN_L;
+  for (uint16_t i = 0; i < n; i++) {
+    uint8_t val = DESC_BUF[i];
+    if (code) PCON |= 0x10;
+    XDATA_REG8(addr + i) = val;
+    PCON &= (uint8_t)~0x10;
+  }
+}
+
+static void run_program(void) {
+  uint16_t addr = ((uint16_t)REG_USB_SETUP_WVAL_H << 8) | REG_USB_SETUP_WVAL_L;
+  uint16_t args = ((uint16_t)REG_USB_SETUP_WIDX_H << 8) | REG_USB_SETUP_WIDX_L;
+  run_req = 0;
+  P2 = 0x5C;  // its external stack is at 0x5C00
+  ((void (*)(uint16_t))addr)(args);
+  IE &= (uint8_t)~IE_EA;
+  REG_USB_DMA_TRIGGER = USB_DMA_STATUS_COMPLETE;
+  usb_send_zlp();
+  IE |= IE_EA;
+}
+
 /*=== USB Control Handler ===*/
 
 static void handle_usb_control(void) {
@@ -266,8 +293,7 @@ static void handle_usb_control(void) {
       usb_send_data(sizeof(hw_status_t));
     } else if (bmReq == (USB_SETUP_DIR_DEV_TO_HOST | USB_SETUP_TYPE_VENDOR) && bReq == 0xE4) {
       /* Vendor read XDATA via control.  wValue=addr, wLength=size.
-       * wIndex high byte selects bank (0=normal, 1=PHY/switch via DPX).
-       * wIndex low = 1 reads CODE. */
+       * wIndex high byte selects bank (0=normal, 1=PHY/switch via DPX), low = 1 reads CODE. */
       uint16_t addr = ((uint16_t)wValH << 8) | wValL;
       uint8_t bank = REG_USB_SETUP_WIDX_H;
       uint8_t code = REG_USB_SETUP_WIDX_L;
@@ -331,9 +357,8 @@ static void handle_usb_control(void) {
       /* Don't configure yet — wait for DATA_OUT phase.
        * SETUP params (wValue/wIndex) are readable from registers in DATA_OUT. */
     } else if (bmReq == (USB_SETUP_DIR_HOST_TO_DEV | USB_SETUP_TYPE_VENDOR) && (bReq == 0xF4 || bReq == 0xF5)) {
-      /* 0xF4 OUT: load.  wValue = address, wIndex low = 1 for CODE RAM, 0 for XDATA.
-       * 0xF5 OUT: run.   wValue = address, wIndex = its args in XDATA, the data goes there.
-       * Both wait for their data, like 0xF0. */
+      /* 0xF4 OUT: data to wValue, wIndex = 1 for CODE RAM.
+       * 0xF5 OUT: data to wIndex, then call wValue with it.  Both wait for DATA_OUT. */
     } else if (bmReq == (USB_SETUP_DIR_DEV_TO_HOST | USB_SETUP_TYPE_VENDOR) && bReq == 0xF0) {
       /* 0xF0 IN: read TLP completion (mode=0 only). Returns 8 bytes. */
       uint8_t ret_status = 0xFF;
@@ -373,13 +398,7 @@ static void handle_usb_control(void) {
     REG_USB_CTRL_PHASE = USB_CTRL_PHASE_STAT_OUT;
   } else if (phase & USB_CTRL_PHASE_DATA_IN || phase & USB_CTRL_PHASE_STAT_IN) {
     // USB_CTRL_PHASE_DATA_IN on USB 2.0, USB_CTRL_PHASE_STAT_IN on USB 3.0
-    if (REG_USB_SETUP_BMREQ == (USB_SETUP_DIR_HOST_TO_DEV | USB_SETUP_TYPE_VENDOR) && REG_USB_SETUP_BREQ == 0xF5) {
-      load_data(((uint16_t)REG_USB_SETUP_WIDX_H << 8) | REG_USB_SETUP_WIDX_L, 0);
-      run_req = 1;  // the main loop runs it and acks it
-      REG_USB_CTRL_PHASE = USB_CTRL_PHASE_DATA_IN | USB_CTRL_PHASE_STAT_IN;
-      return;
-    }
-    if (phase & USB_CTRL_PHASE_STAT_IN) REG_USB_DMA_TRIGGER = USB_DMA_STATUS_COMPLETE;
+    if (phase & USB_CTRL_PHASE_STAT_IN && REG_USB_SETUP_BREQ != 0xF5) REG_USB_DMA_TRIGGER = USB_DMA_STATUS_COMPLETE;
     if (REG_USB_SETUP_BMREQ == (USB_SETUP_DIR_HOST_TO_DEV | USB_SETUP_TYPE_VENDOR) &&
         REG_USB_SETUP_BREQ == 0xF0) {
       /* 0xF0 DATA_OUT: 12 bytes at DESC_BUF (0x9E00).
@@ -434,8 +453,11 @@ static void handle_usb_control(void) {
       }
       usb_send_zlp();
     } else if (REG_USB_SETUP_BMREQ == (USB_SETUP_DIR_HOST_TO_DEV | USB_SETUP_TYPE_VENDOR) && REG_USB_SETUP_BREQ == 0xF4) {
-      load_data(((uint16_t)REG_USB_SETUP_WVAL_H << 8) | REG_USB_SETUP_WVAL_L, (REG_USB_SETUP_WIDX_L & 1) ? PCON_CODE_WRITE : 0);
+      load_data(((uint16_t)REG_USB_SETUP_WVAL_H << 8) | REG_USB_SETUP_WVAL_L, REG_USB_SETUP_WIDX_L & 1);
       usb_send_zlp();
+    } else if (REG_USB_SETUP_BMREQ == (USB_SETUP_DIR_HOST_TO_DEV | USB_SETUP_TYPE_VENDOR) && REG_USB_SETUP_BREQ == 0xF5) {
+      load_data(((uint16_t)REG_USB_SETUP_WIDX_H << 8) | REG_USB_SETUP_WIDX_L, 0);
+      run_req = 1;  // the main loop acks it
     }
     REG_USB_CTRL_PHASE = USB_CTRL_PHASE_DATA_IN | USB_CTRL_PHASE_STAT_IN;
   } else if (phase & USB_CTRL_PHASE_DATA_OUT) {
@@ -580,8 +602,7 @@ void main(void) {
 
   while (1) {
     // DO NOT PUT ANYTHING HERE, EVERYTHING SHOULD BE HANDLED IN INTERRUPTS
-    // only programs of the host run here: they can be long
-    if (run_req) run_program();
+    if (run_req) run_program();  // except programs of the host, they can be long
   }
 }
 
