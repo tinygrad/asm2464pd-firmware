@@ -106,12 +106,12 @@ tlp_go:
     movx    @r0, a
     ret
 
-; void tlp_fetch(uint64_t addr, __xdata uint32_t *dst, uint64_t n)
+; void tlp_fetch(uint64_t addr, __xdata uint32_t *dst, uint16_t n)
 _tlp_fetch:
     mov     r3, #0x20
     sjmp    tlp_move
 
-; void tlp_copy(uint64_t addr, __xdata uint32_t *src, uint64_t n)
+; void tlp_copy(uint64_t addr, __xdata uint32_t *src, uint16_t n)
 _tlp_copy:
     mov     r3, #0x60
 
@@ -119,7 +119,7 @@ _tlp_copy:
 tlp_move:
     lcall   tlp_addr
     mov     a, _spx
-    add     a, #-10
+    add     a, #-4
     mov     dpl, a
     mov     dph, #0x5C
     movx    a, @dptr
@@ -129,9 +129,7 @@ tlp_move:
     movx    a, @dptr
     addc    a, #0
     mov     r7, a
-    mov     a, _spx
-    add     a, #-2
-    mov     dpl, a
+    inc     dptr
     movx    a, @dptr
     mov     r4, a
     inc     dptr
