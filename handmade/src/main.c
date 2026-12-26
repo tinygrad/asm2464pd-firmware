@@ -190,9 +190,10 @@ static void usb_rxpll_calibrate(void) {
 
 static volatile uint8_t run_req;
 
-static void load_data(uint16_t addr, uint8_t code) {
+static void load_data(void) {
+  uint16_t addr = ((uint16_t)REG_USB_SETUP_WVAL_H << 8) | REG_USB_SETUP_WVAL_L;
   uint16_t n = ((uint16_t)REG_USB_SETUP_WLEN_H << 8) | REG_USB_SETUP_WLEN_L;
-  if (code) PCON |= 0x10;
+  if (REG_USB_SETUP_WIDX_L) PCON |= 0x10;
   for (uint16_t i = 0; i < n; i++) XDATA_REG8(addr + i) = DESC_BUF[i];
   PCON &= (uint8_t)~0x10;
 }
@@ -355,7 +356,7 @@ static void handle_usb_control(void) {
        * SETUP params (wValue/wIndex) are readable from registers in DATA_OUT. */
     } else if (bmReq == (USB_SETUP_DIR_HOST_TO_DEV | USB_SETUP_TYPE_VENDOR) && (bReq == 0xF4 || bReq == 0xF5)) {
       /* 0xF4 OUT: data to wValue, wIndex = 1 for CODE RAM.
-       * 0xF5 OUT: data to wIndex, then call wValue with it.  Both wait for DATA_OUT. */
+       * 0xF5 OUT: call wValue with wIndex, the address of its args, DESC_BUF is one.  Both wait for DATA_OUT. */
     } else if (bmReq == (USB_SETUP_DIR_DEV_TO_HOST | USB_SETUP_TYPE_VENDOR) && bReq == 0xF0) {
       /* 0xF0 IN: read TLP completion (mode=0 only). Returns 8 bytes. */
       uint8_t ret_status = 0xFF;
@@ -450,10 +451,9 @@ static void handle_usb_control(void) {
       }
       usb_send_zlp();
     } else if (REG_USB_SETUP_BMREQ == (USB_SETUP_DIR_HOST_TO_DEV | USB_SETUP_TYPE_VENDOR) && REG_USB_SETUP_BREQ == 0xF4) {
-      load_data(((uint16_t)REG_USB_SETUP_WVAL_H << 8) | REG_USB_SETUP_WVAL_L, REG_USB_SETUP_WIDX_L);
+      load_data();
       usb_send_zlp();
     } else if (REG_USB_SETUP_BMREQ == (USB_SETUP_DIR_HOST_TO_DEV | USB_SETUP_TYPE_VENDOR) && REG_USB_SETUP_BREQ == 0xF5) {
-      load_data(((uint16_t)REG_USB_SETUP_WIDX_H << 8) | REG_USB_SETUP_WIDX_L, 0);
       run_req = 1;  // the main loop acks it
     }
     REG_USB_CTRL_PHASE = USB_CTRL_PHASE_DATA_IN | USB_CTRL_PHASE_STAT_IN;
