@@ -188,7 +188,7 @@ static void usb_rxpll_calibrate(void) {
 
 /*=== Programs of the host ===*/
 
-static volatile uint8_t run_req;
+static volatile uint8_t run_req;  // 1: a program has to run, 2: it runs.  The next request clears it
 
 static void load_data(void) {
   uint16_t addr = ((uint16_t)REG_USB_SETUP_WVAL_H << 8) | REG_USB_SETUP_WVAL_L;
@@ -201,12 +201,14 @@ static void load_data(void) {
 static void run_program(void) {
   uint16_t addr = ((uint16_t)REG_USB_SETUP_WVAL_H << 8) | REG_USB_SETUP_WVAL_L;
   uint16_t args = ((uint16_t)REG_USB_SETUP_WIDX_H << 8) | REG_USB_SETUP_WIDX_L;
-  run_req = 0;
+  run_req = 2;
   P2 = 0x5C;  // its external stack is at 0x5C00
   ((void (*)(uint16_t))addr)(args);
   IE &= (uint8_t)~IE_EA;
-  REG_USB_DMA_TRIGGER = USB_DMA_STATUS_COMPLETE;
-  usb_send_zlp();
+  if (run_req == 2) {  // else the host gave up on it
+    REG_USB_DMA_TRIGGER = USB_DMA_STATUS_COMPLETE;
+    usb_send_zlp();
+  }
   IE |= IE_EA;
 }
 
@@ -219,6 +221,7 @@ static void handle_usb_control(void) {
     uint8_t bmReq, bReq, wValL, wValH;
     uint16_t wLen;
     REG_USB_CTRL_PHASE = USB_CTRL_PHASE_SETUP;
+    run_req = 0;
     bmReq = REG_USB_SETUP_BMREQ; bReq = REG_USB_SETUP_BREQ;
     wValL = REG_USB_SETUP_WVAL_L; wValH = REG_USB_SETUP_WVAL_H;
     wLen = ((uint16_t)REG_USB_SETUP_WLEN_H << 8) | REG_USB_SETUP_WLEN_L;
@@ -599,7 +602,7 @@ void main(void) {
 
   while (1) {
     // DO NOT PUT ANYTHING HERE, EVERYTHING SHOULD BE HANDLED IN INTERRUPTS
-    if (run_req) run_program();  // except programs of the host, they can be long
+    if (run_req == 1) run_program();  // except programs of the host, they can be long
   }
 }
 
