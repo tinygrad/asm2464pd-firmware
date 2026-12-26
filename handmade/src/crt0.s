@@ -11,6 +11,7 @@
     ; ISR function symbols
     .globl  _int0_isr
     .globl  _int1_isr
+    .globl  __start__stack
 
 ; Interrupt vectors in absolute area
     .area   VECTOR  (ABS,CODE)
@@ -41,7 +42,7 @@ clear_ram_loop:
     djnz    r0, clear_ram_loop
 
     ; Initialize stack pointer
-    mov     sp, #0x72
+    mov     sp, #(__start__stack - 1)   ; programs of the host need all there is
 
     ; Initialize DPX = 0 (bank 0)
     mov     0x96, #0x00

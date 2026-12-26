@@ -46,6 +46,7 @@ static uint32_t dma_dwords;    /* total dwords remaining for streaming transfer 
 #include "pcie_pio.h"
 #include "pcie_tuning.h"
 #include "i2c.h"
+#include "programs.h"
 
 /* Hardware status packet */
 typedef struct {
@@ -265,15 +266,17 @@ static void handle_usb_control(void) {
       usb_send_data(sizeof(hw_status_t));
     } else if (bmReq == (USB_SETUP_DIR_DEV_TO_HOST | USB_SETUP_TYPE_VENDOR) && bReq == 0xE4) {
       /* Vendor read XDATA via control.  wValue=addr, wLength=size.
-       * wIndex high byte selects bank (0=normal, 1=PHY/switch via DPX). */
+       * wIndex high byte selects bank (0=normal, 1=PHY/switch via DPX).
+       * wIndex low = 1 reads CODE. */
       uint16_t addr = ((uint16_t)wValH << 8) | wValL;
       uint8_t bank = REG_USB_SETUP_WIDX_H;
+      uint8_t code = REG_USB_SETUP_WIDX_L;
       uint16_t maxlen = is_usb2 ? 64 : 512;
       uint16_t rlen = (wLen > maxlen) ? maxlen : wLen;
       uint16_t vi;
       for (vi = 0; vi < rlen; vi++) {
         if (bank) DPX = bank;
-        uint8_t val = XDATA_REG8(addr + vi);
+        uint8_t val = code ? *(__code uint8_t *)(addr + vi) : XDATA_REG8(addr + vi);
         if (bank) DPX = 0x00;
         DESC_BUF[vi] = val;
       }
@@ -327,6 +330,10 @@ static void handle_usb_control(void) {
       *   DATA_OUT: 12 bytes = addr_lo[4 LE] + addr_hi[4 LE] + value[4 LE] */
       /* Don't configure yet — wait for DATA_OUT phase.
        * SETUP params (wValue/wIndex) are readable from registers in DATA_OUT. */
+    } else if (bmReq == (USB_SETUP_DIR_HOST_TO_DEV | USB_SETUP_TYPE_VENDOR) && (bReq == 0xF4 || bReq == 0xF5)) {
+      /* 0xF4 OUT: load.  wValue = address, wIndex low = 1 for CODE RAM, 0 for XDATA.
+       * 0xF5 OUT: run.   wValue = address, wIndex = its args in XDATA, the data goes there.
+       * Both wait for their data, like 0xF0. */
     } else if (bmReq == (USB_SETUP_DIR_DEV_TO_HOST | USB_SETUP_TYPE_VENDOR) && bReq == 0xF0) {
       /* 0xF0 IN: read TLP completion (mode=0 only). Returns 8 bytes. */
       uint8_t ret_status = 0xFF;
@@ -366,6 +373,12 @@ static void handle_usb_control(void) {
     REG_USB_CTRL_PHASE = USB_CTRL_PHASE_STAT_OUT;
   } else if (phase & USB_CTRL_PHASE_DATA_IN || phase & USB_CTRL_PHASE_STAT_IN) {
     // USB_CTRL_PHASE_DATA_IN on USB 2.0, USB_CTRL_PHASE_STAT_IN on USB 3.0
+    if (REG_USB_SETUP_BMREQ == (USB_SETUP_DIR_HOST_TO_DEV | USB_SETUP_TYPE_VENDOR) && REG_USB_SETUP_BREQ == 0xF5) {
+      load_data(((uint16_t)REG_USB_SETUP_WIDX_H << 8) | REG_USB_SETUP_WIDX_L, 0);
+      run_req = 1;  // the main loop runs it and acks it
+      REG_USB_CTRL_PHASE = USB_CTRL_PHASE_DATA_IN | USB_CTRL_PHASE_STAT_IN;
+      return;
+    }
     if (phase & USB_CTRL_PHASE_STAT_IN) REG_USB_DMA_TRIGGER = USB_DMA_STATUS_COMPLETE;
     if (REG_USB_SETUP_BMREQ == (USB_SETUP_DIR_HOST_TO_DEV | USB_SETUP_TYPE_VENDOR) &&
         REG_USB_SETUP_BREQ == 0xF0) {
@@ -419,6 +432,9 @@ static void handle_usb_control(void) {
           }
         }
       }
+      usb_send_zlp();
+    } else if (REG_USB_SETUP_BMREQ == (USB_SETUP_DIR_HOST_TO_DEV | USB_SETUP_TYPE_VENDOR) && REG_USB_SETUP_BREQ == 0xF4) {
+      load_data(((uint16_t)REG_USB_SETUP_WVAL_H << 8) | REG_USB_SETUP_WVAL_L, (REG_USB_SETUP_WIDX_L & 1) ? PCON_CODE_WRITE : 0);
       usb_send_zlp();
     }
     REG_USB_CTRL_PHASE = USB_CTRL_PHASE_DATA_IN | USB_CTRL_PHASE_STAT_IN;
@@ -564,6 +580,8 @@ void main(void) {
 
   while (1) {
     // DO NOT PUT ANYTHING HERE, EVERYTHING SHOULD BE HANDLED IN INTERRUPTS
+    // only programs of the host run here: they can be long
+    if (run_req) run_program();
   }
 }
 
