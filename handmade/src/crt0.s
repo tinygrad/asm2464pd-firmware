@@ -37,7 +37,7 @@ __ext1_vector:
 
     .area   REG_BANK_3 (REL,OVR,DATA)
 _spx:
-    .ds     8
+    .ds     3
 
 ; Startup code in relocatable area
     .area   HOME    (CODE)
