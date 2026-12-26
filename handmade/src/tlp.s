@@ -115,7 +115,7 @@ _tlp_fetch:
 _tlp_copy:
     mov     r3, #0x60
 
-; r7 r6 is n + 3 and loses 4 per dword, until it borrows
+; r7 r6 is n + 3, with one more in r7 for the djnz, and loses 4 per dword
 tlp_move:
     lcall   tlp_addr
     mov     a, _spx
@@ -127,7 +127,7 @@ tlp_move:
     mov     r6, a
     inc     dptr
     movx    a, @dptr
-    addc    a, #0
+    addc    a, #1
     mov     r7, a
     inc     dptr
     movx    a, @dptr
@@ -141,8 +141,7 @@ tlp_check:
     add     a, #-4
     mov     r6, a
     jc      tlp_next
-    dec     r7
-    cjne    r7, #0xFF, tlp_next
+    djnz    r7, tlp_next
     mov     p2, #0x5C
     ret
 
