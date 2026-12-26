@@ -2,11 +2,11 @@
 ;
 ; Called as C built with --stack-auto --xstack: the first argument is in dpl dph b a r4-r7, a result too, the others are on the
 ; external stack below _spx, the second one on top.  No register is kept.  The registers of the engine are movx @r0 with
-; 0xB2 in P2 (0xA0), which is 0x5C, the page of the external stack, outside of here.
+; 0xB2 in p2, which is 0x5C, the page of the external stack, outside of here.
 
 ; the format in r3 and the address of a call go to the engine, which keeps them
 tlp_addr:
-    mov     0xA0, #0xB2
+    mov     p2, #0xB2
     mov     r0, #0x18
     lcall   tlp_put
     mov     r0, #0x10
@@ -52,7 +52,7 @@ _tlp_r4:
     dec     r0
     movx    a, @r0
     orl     a, r2
-    mov     0xA0, #0x5C
+    mov     p2, #0x5C
     ret
 
 ; a request and its completion: r0 is at its lowest byte, r2 is all ones if it failed
@@ -85,7 +85,7 @@ _tlp_w4:
     mov     dpl, a
     mov     dph, #0x5C
     lcall   tlp_send
-    mov     0xA0, #0x5C
+    mov     p2, #0x5C
     ret
 
 ; a request that writes the dword at dptr
@@ -143,7 +143,7 @@ tlp_check:
     jc      tlp_next
     dec     r7
     cjne    r7, #0xFF, tlp_next
-    mov     0xA0, #0x5C
+    mov     p2, #0x5C
     ret
 
 tlp_next:
