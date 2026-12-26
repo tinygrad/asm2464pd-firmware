@@ -3,11 +3,6 @@
 ; Called as C built with --stack-auto --xstack: the first argument is in dpl dph b a r4-r7, a result too, the others are on the
 ; external stack below _spx, the second one on top.  No register is kept.
 
-    .module tlp
-    .globl  _spx, _tlp_r4, _tlp_w4, _tlp_copy, _tlp_fetch
-
-    .area   CSEG    (CODE)
-
 ; the format in r3 and the address of a call go to the engine, which keeps them
 tlp_addr:
     mov     r0, dpl

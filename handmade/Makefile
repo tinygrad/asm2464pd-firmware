@@ -28,7 +28,7 @@ MAIN_SRC = $(SRC_DIR)/main.c
 # Object files
 CRT0_OBJ = $(OBJ_DIR)/crt0.rel
 MAIN_OBJ = $(OBJ_DIR)/main.rel
-OBJS = $(CRT0_OBJ) $(MAIN_OBJ) $(OBJ_DIR)/tlp.rel
+OBJS = $(CRT0_OBJ) $(MAIN_OBJ)
 
 # Output files
 TARGET = $(BUILD_DIR)/firmware
@@ -49,14 +49,11 @@ $(BUILD_DIR):
 	mkdir -p $(BUILD_DIR)
 
 # Assemble startup code
-$(CRT0_OBJ): $(CRT0_SRC) | $(OBJ_DIR)
+$(CRT0_OBJ): $(CRT0_SRC) $(SRC_DIR)/tlp.s | $(OBJ_DIR)
 	$(AS) -l -o -s $<
 	mv $(SRC_DIR)/crt0.rel $(CRT0_OBJ)
 	-mv $(SRC_DIR)/crt0.lst $(OBJ_DIR)/ 2>/dev/null || true
 	-mv $(SRC_DIR)/crt0.sym $(OBJ_DIR)/ 2>/dev/null || true
-
-$(OBJ_DIR)/tlp.rel: $(SRC_DIR)/tlp.s | $(OBJ_DIR)
-	$(AS) -plosgff $@ $<
 
 # Compile main source. Header deps generated as a side effect via `sdcc -MM`
 # (one extra preprocessor pass; SDCC has no -MMD/-MD).

@@ -11,7 +11,6 @@
     ; ISR function symbols
     .globl  _int0_isr
     .globl  _int1_isr
-    .globl  _tlp_r4, _tlp_w4, _tlp_copy, _tlp_fetch, _spx
     .globl  __start__stack
 
 ; Interrupt vectors in absolute area
@@ -32,15 +31,13 @@ __ext0_vector:
 __ext1_vector:
     ljmp    _int1_isr
 
-    ; What programs of the host link with, in the order it knows
+    ; What programs of the host link with: calls, then _spx, _bpx and _bp
     .org    0x0020
-    .dw     _tlp_r4, _tlp_w4, _tlp_copy, _tlp_fetch, _spx, _bpx, _bp
+    .dw     _tlp_r4, _tlp_w4, _tlp_copy, _tlp_fetch, _spx, _spx + 1, _spx + 2
 
-    ; The pointers of their external stack are in register bank 3
     .area   REG_BANK_3 (REL,OVR,DATA)
-_spx:   .ds 1
-_bpx:   .ds 1
-_bp:    .ds 6
+_spx:
+    .ds     8
 
 ; Startup code in relocatable area
     .area   HOME    (CODE)
@@ -64,3 +61,4 @@ clear_ram_loop:
     .area   GSINIT  (CODE)
     .area   GSFINAL (CODE)
     .area   HOME    (CODE)
+    .include "tlp.s"
