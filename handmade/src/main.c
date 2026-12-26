@@ -299,7 +299,7 @@ static void handle_usb_control(void) {
       uint16_t vi;
       for (vi = 0; vi < rlen; vi++) {
         if (bank) DPX = bank;
-        uint8_t val = code ? *(__code uint8_t *)(addr + vi) : XDATA_REG8(addr + vi);
+        uint8_t val = code ? CODE8(addr + vi) : XDATA_REG8(addr + vi);
         if (bank) DPX = 0x00;
         DESC_BUF[vi] = val;
       }
@@ -450,7 +450,7 @@ static void handle_usb_control(void) {
       }
       usb_send_zlp();
     } else if (REG_USB_SETUP_BMREQ == (USB_SETUP_DIR_HOST_TO_DEV | USB_SETUP_TYPE_VENDOR) && REG_USB_SETUP_BREQ == 0xF4) {
-      load_data(((uint16_t)REG_USB_SETUP_WVAL_H << 8) | REG_USB_SETUP_WVAL_L, REG_USB_SETUP_WIDX_L & 1);
+      load_data(((uint16_t)REG_USB_SETUP_WVAL_H << 8) | REG_USB_SETUP_WVAL_L, REG_USB_SETUP_WIDX_L);
       usb_send_zlp();
     } else if (REG_USB_SETUP_BMREQ == (USB_SETUP_DIR_HOST_TO_DEV | USB_SETUP_TYPE_VENDOR) && REG_USB_SETUP_BREQ == 0xF5) {
       load_data(((uint16_t)REG_USB_SETUP_WIDX_H << 8) | REG_USB_SETUP_WIDX_L, 0);
