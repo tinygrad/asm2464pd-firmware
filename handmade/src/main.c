@@ -192,12 +192,9 @@ static volatile uint8_t run_req;
 
 static void load_data(uint16_t addr, uint8_t code) {
   uint16_t n = ((uint16_t)REG_USB_SETUP_WLEN_H << 8) | REG_USB_SETUP_WLEN_L;
-  for (uint16_t i = 0; i < n; i++) {
-    uint8_t val = DESC_BUF[i];
-    if (code) PCON |= 0x10;
-    XDATA_REG8(addr + i) = val;
-    PCON &= (uint8_t)~0x10;
-  }
+  if (code) PCON |= 0x10;
+  for (uint16_t i = 0; i < n; i++) XDATA_REG8(addr + i) = DESC_BUF[i];
+  PCON &= (uint8_t)~0x10;
 }
 
 static void run_program(void) {
