@@ -12,7 +12,7 @@ CFLAGS += --no-xinit-opt
 CFLAGS += -DGIT_VERSION='"$(shell git rev-parse --short=8 HEAD)-$(if $(shell git status --porcelain),DIRTY,CLEAN)"'
 
 # Memory model settings
-LDFLAGS = --code-loc 0x0000 --code-size 0x4000  # programs of the host are from 0x4000
+LDFLAGS = --code-loc 0x0040 --code-size 0x3FC0  # programs of the host are from 0x4000
 LDFLAGS += --xram-loc 0x0000 --xram-size 0x10000
 LDFLAGS += --iram-size 0x100
 
@@ -28,7 +28,7 @@ MAIN_SRC = $(SRC_DIR)/main.c
 # Object files
 CRT0_OBJ = $(OBJ_DIR)/crt0.rel
 MAIN_OBJ = $(OBJ_DIR)/main.rel
-OBJS = $(CRT0_OBJ) $(MAIN_OBJ)
+OBJS = $(CRT0_OBJ) $(MAIN_OBJ) $(OBJ_DIR)/tlp.rel
 
 # Output files
 TARGET = $(BUILD_DIR)/firmware
@@ -54,6 +54,9 @@ $(CRT0_OBJ): $(CRT0_SRC) | $(OBJ_DIR)
 	mv $(SRC_DIR)/crt0.rel $(CRT0_OBJ)
 	-mv $(SRC_DIR)/crt0.lst $(OBJ_DIR)/ 2>/dev/null || true
 	-mv $(SRC_DIR)/crt0.sym $(OBJ_DIR)/ 2>/dev/null || true
+
+$(OBJ_DIR)/tlp.rel: $(SRC_DIR)/tlp.s | $(OBJ_DIR)
+	$(AS) -plosgff $@ $<
 
 # Compile main source. Header deps generated as a side effect via `sdcc -MM`
 # (one extra preprocessor pass; SDCC has no -MMD/-MD).
