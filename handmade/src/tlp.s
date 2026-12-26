@@ -1,40 +1,36 @@
 ; The memory behind the PCIe for programs of the host, a dword per request.
 ;
 ; Called as C built with --stack-auto --xstack: the first argument is in dpl dph b a r4-r7, a result too, the others are on the
-; external stack below _spx, the second one on top.  No register is kept.
+; external stack below _spx, the second one on top.  No register is kept.  The registers of the engine are movx @r0 with
+; 0xB2 in P2 (0xA0), which is 0x5C, the page of the external stack, outside of here.
 
 ; the format in r3 and the address of a call go to the engine, which keeps them
 tlp_addr:
-    mov     r0, dpl
-    mov     r1, dph
-    mov     r2, a
-    mov     dptr, #0xB210
-    mov     a, r3
-    movx    @dptr, a
-    mov     dptr, #0xB217           ; byte enables, then the address
-    mov     a, #0x0F
-    movx    @dptr, a
-    inc     dptr
-    mov     a, r2
+    mov     0xA0, #0xB2
+    mov     r0, #0x18
     lcall   tlp_put
-    inc     dptr
+    mov     r0, #0x10
+    mov     a, r3
+    movx    @r0, a
+    mov     r0, #0x17               ; byte enables
+    mov     a, #0x0F
+    movx    @r0, a
+    mov     r0, #0x1C
     mov     a, r7
     mov     b, r6
-    mov     r1, 0x05                ; r5
-    mov     r0, 0x04                ; r4
-
-; a b r1 r0 to dptr
+    mov     dph, r5
+    mov     dpl, r4
 tlp_put:
-    movx    @dptr, a
-    inc     dptr
+    movx    @r0, a
+    inc     r0
     mov     a, b
-    movx    @dptr, a
-    inc     dptr
-    mov     a, r1
-    movx    @dptr, a
-    inc     dptr
-    mov     a, r0
-    movx    @dptr, a
+    movx    @r0, a
+    inc     r0
+    mov     a, dph
+    movx    @r0, a
+    inc     r0
+    mov     a, dpl
+    movx    @r0, a
     ret
 
 ; uint32_t tlp_r4(uint64_t addr)
@@ -42,47 +38,42 @@ _tlp_r4:
     mov     r3, #0x20
     lcall   tlp_addr
     lcall   tlp_get
+    movx    a, @r0
+    orl     a, r2
     mov     dpl, a
-    mov     dph, b
-    mov     b, r1
-    mov     a, r0
+    dec     r0
+    movx    a, @r0
+    orl     a, r2
+    mov     dph, a
+    dec     r0
+    movx    a, @r0
+    orl     a, r2
+    mov     b, a
+    dec     r0
+    movx    a, @r0
+    orl     a, r2
+    mov     0xA0, #0x5C
     ret
 
-; a request and its completion, all ones if it failed
+; a request and its completion: r0 is at its lowest byte, r2 is all ones if it failed
 tlp_get:
     lcall   tlp_go
-    mov     dptr, #0xB296
-    mov     r0, #0
+    mov     r0, #0x96
     mov     r1, #0
+    mov     r2, #0
 tlp_get_poll:
-    movx    a, @dptr
+    movx    a, @r0
     anl     a, #3
     jnz     tlp_get_done
-    djnz    r0, tlp_get_poll
     djnz    r1, tlp_get_poll
+    djnz    r2, tlp_get_poll
 tlp_get_done:
-    mov     dptr, #0xB220
-    cjne    a, #2, tlp_get_failed
-
-; dptr to r0 r1 b a, tlp_put swaps the bytes
-tlp_load:
-    movx    a, @dptr
-    mov     r0, a
-    inc     dptr
-    movx    a, @dptr
-    mov     r1, a
-    inc     dptr
-    movx    a, @dptr
-    mov     b, a
-    inc     dptr
-    movx    a, @dptr
-    ret
-
-tlp_get_failed:
+    mov     r0, #0x23
+    xrl     a, #2
+    jz      tlp_get_ok
     mov     a, #0xFF
-    mov     b, a
-    mov     r1, a
-    mov     r0, a
+tlp_get_ok:
+    mov     r2, a
     ret
 
 ; void tlp_w4(uint64_t addr, uint32_t val)
@@ -92,20 +83,27 @@ _tlp_w4:
     mov     a, _spx
     add     a, #-4
     mov     dpl, a
-    mov     dph, 0xA0               ; P2, the page of the stack
+    mov     dph, #0x5C
+    lcall   tlp_send
+    mov     0xA0, #0x5C
+    ret
 
 ; a request that writes the dword at dptr
 tlp_send:
-    lcall   tlp_load
-    mov     dptr, #0xB220
-    lcall   tlp_put
+    mov     r0, #0x23
+tlp_send_byte:
+    movx    a, @dptr
+    movx    @r0, a
+    inc     dptr
+    dec     r0
+    cjne    r0, #0x1F, tlp_send_byte
 tlp_go:
-    mov     dptr, #0xB296
+    mov     r0, #0x96
     mov     a, #7
-    movx    @dptr, a
-    mov     dptr, #0xB254
+    movx    @r0, a
+    mov     r0, #0x54
     mov     a, #0x0F
-    movx    @dptr, a
+    movx    @r0, a
     ret
 
 ; void tlp_fetch(uint64_t addr, __xdata uint32_t *dst, uint64_t n)
@@ -117,70 +115,64 @@ _tlp_fetch:
 _tlp_copy:
     mov     r3, #0x60
 
-; n goes up to whole dwords, r5 r4 is the pointer and r7 r6 its end
+; r7 r6 is n + 3 and loses 4 per dword, until it borrows
 tlp_move:
     lcall   tlp_addr
     mov     a, _spx
     add     a, #-10
-    mov     r0, a
-    movx    a, @r0
+    mov     dpl, a
+    mov     dph, #0x5C
+    movx    a, @dptr
     add     a, #3
-    anl     a, #0xFC
     mov     r6, a
-    inc     r0
-    movx    a, @r0
+    inc     dptr
+    movx    a, @dptr
     addc    a, #0
     mov     r7, a
     mov     a, _spx
     add     a, #-2
-    mov     r0, a
-    movx    a, @r0
+    mov     dpl, a
+    movx    a, @dptr
     mov     r4, a
-    add     a, r6
-    mov     r6, a
-    inc     r0
-    movx    a, @r0
-    mov     r5, a
-    addc    a, r7
-    mov     r7, a
-
+    inc     dptr
+    movx    a, @dptr
+    mov     dph, a
+    mov     dpl, r4
 tlp_check:
-    mov     a, r4
-    cjne    a, 0x06, tlp_next
-    mov     a, r5
-    cjne    a, 0x07, tlp_next
+    mov     a, r6
+    add     a, #-4
+    mov     r6, a
+    jc      tlp_next
+    dec     r7
+    cjne    r7, #0xFF, tlp_next
+    mov     0xA0, #0x5C
     ret
 
 tlp_next:
     cjne    r3, #0x20, tlp_next_copy
     lcall   tlp_get
-    mov     dpl, r4
-    mov     dph, r5
-    lcall   tlp_put
+tlp_next_byte:
+    movx    a, @r0
+    orl     a, r2
+    movx    @dptr, a
+    inc     dptr
+    dec     r0
+    cjne    r0, #0x1F, tlp_next_byte
     sjmp    tlp_step
 tlp_next_copy:
-    mov     dpl, r4
-    mov     dph, r5
     lcall   tlp_send
 tlp_step:
-    mov     a, r4
+    mov     r0, #0x1B
+    movx    a, @r0
     add     a, #4
-    mov     r4, a
-    jnc     tlp_step_addr
-    inc     r5
-tlp_step_addr:
-    mov     dptr, #0xB21B
-    movx    a, @dptr
-    add     a, #4
-    movx    @dptr, a
+    movx    @r0, a
     jnc     tlp_check
 tlp_carry:                          ; from 0xB21A down to 0xB218, then from 0xB21F
-    dec     dpl
-    movx    a, @dptr
+    dec     r0
+    movx    a, @r0
     inc     a
-    movx    @dptr, a
+    movx    @r0, a
     jnz     tlp_check
-    mov     a, dpl
-    cjne    a, #0x18, tlp_carry
-    mov     dpl, #0x20
+    cjne    r0, #0x18, tlp_carry
+    mov     r0, #0x20
     sjmp    tlp_carry
