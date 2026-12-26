@@ -11,7 +11,7 @@
     ; ISR function symbols
     .globl  _int0_isr
     .globl  _int1_isr
-    .globl  _tlp_r4, _tlp_r8, _tlp_w4, _tlp_w8, _tlp_copy, _tlp_fetch, _spx
+    .globl  _tlp_r4, _tlp_w4, _tlp_copy, _tlp_fetch, _spx
     .globl  __start__stack
 
 ; Interrupt vectors in absolute area
@@ -34,7 +34,7 @@ __ext1_vector:
 
     ; What programs of the host link with, in the order it knows
     .org    0x0020
-    .dw     _tlp_r4, _tlp_r8, _tlp_w4, _tlp_w8, _tlp_copy, _tlp_fetch, _spx, _bpx, _bp
+    .dw     _tlp_r4, _tlp_w4, _tlp_copy, _tlp_fetch, _spx, _bpx, _bp
 
     ; The pointers of their external stack are in register bank 3
     .area   REG_BANK_3 (REL,OVR,DATA)

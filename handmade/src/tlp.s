@@ -9,9 +9,7 @@
     .module tlp
     .globl  _spx
     .globl  _tlp_w4
-    .globl  _tlp_w8
     .globl  _tlp_r4
-    .globl  _tlp_r8
     .globl  _tlp_copy
     .globl  _tlp_fetch
 
@@ -81,16 +79,20 @@ tlp_step_high:
 tlp_step_done:
     ret
 
-; the dword that ends before r0 on the external stack is the data, and the request goes
-tlp_put:
+; void tlp_w4(uint64_t addr, uint32_t val)
+_tlp_w4:
+    mov     r3, #0x60
+    lcall   tlp_addr
+    mov     r0, _spx
     mov     dptr, #0xB220
     mov     r1, #4
-tlp_put_byte:
+tlp_w4_byte:
     dec     r0
     movx    a, @r0
     movx    @dptr, a
     inc     dptr
-    djnz    r1, tlp_put_byte
+    djnz    r1, tlp_w4_byte
+; the request goes
 tlp_go:
     mov     dptr, #0xB296
     mov     a, #7
@@ -100,6 +102,10 @@ tlp_go:
     movx    @dptr, a
     ret
 
+; uint32_t tlp_r4(uint64_t addr)
+_tlp_r4:
+    mov     r3, #0x20
+    lcall   tlp_addr
 ; the request goes and its completion comes back: its dword in dpl dph b a, all ones if it failed
 tlp_get:
     lcall   tlp_go
@@ -134,52 +140,6 @@ tlp_get_failed:
     mov     b, a
     mov     dph, a
     mov     dpl, a
-    ret
-
-; void tlp_w4(uint64_t addr, uint32_t val)
-_tlp_w4:
-    mov     r3, #0x60
-    lcall   tlp_addr
-    mov     r0, _spx
-    ljmp    tlp_put
-
-; void tlp_w8(uint64_t addr, uint64_t val)
-_tlp_w8:
-    mov     r3, #0x60
-    lcall   tlp_addr
-    mov     a, _spx
-    add     a, #0xFC
-    mov     r0, a
-    lcall   tlp_put
-    lcall   tlp_step
-    mov     r0, _spx
-    ljmp    tlp_put
-
-; uint32_t tlp_r4(uint64_t addr)
-_tlp_r4:
-    mov     r3, #0x20
-    lcall   tlp_addr
-    ljmp    tlp_get
-
-; uint64_t tlp_r8(uint64_t addr)
-_tlp_r8:
-    mov     r3, #0x20
-    lcall   tlp_addr
-    lcall   tlp_get
-    push    acc
-    push    b
-    push    dph
-    push    dpl
-    lcall   tlp_step
-    lcall   tlp_get
-    mov     r4, dpl
-    mov     r5, dph
-    mov     r6, b
-    mov     r7, a
-    pop     dpl
-    pop     dph
-    pop     b
-    pop     acc
     ret
 
 ; the arguments of tlp_copy and tlp_fetch: n bytes in whole dwords, r3 r2 count them, r5 r4 is the pointer
