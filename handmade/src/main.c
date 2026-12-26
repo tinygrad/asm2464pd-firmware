@@ -578,9 +578,6 @@ void main(void) {
   flash_init();
 
   usb_phy_tune();
-  REG_CPU_CTRL_CA81 = 0x0E;                    // clear bit 0, required before RXPLL reset
-  REG_CPU_MODE_NEXT = 0x21;
-  usb_rxpll_calibrate();
 
   // PCIe TLP engine values that don't change + tuning
   REG_PCIE_TLP_CTRL   = 0x01;
@@ -590,6 +587,9 @@ void main(void) {
 
   // PCIe power on for backwards compatibility, can be removed
   pcie_power_on();
+
+  // only once the PCIe link has trained: an RXPLL reset before that wedges the LTSSM in Config (0x4C)
+  usb_rxpll_calibrate();
 
   // Bring USB up. force_usb2=0: try SS first, fall back via LINK_EVENT.
   usb_init_controller(0);
