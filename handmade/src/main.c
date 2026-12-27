@@ -186,16 +186,20 @@ static void usb_rxpll_calibrate(void) {
   uart_puts("[CDRV fail]\n");
 }
 
-/* A USB reset or a killed host leaves the C4xx DMA active, or idle with packets nobody took; cycle its buffer and bridge. */
+/* A USB reset or a killed host leaves the C4xx DMA active, or idle with packets nobody took; cycle its buffer.
+ * Its bridge only when active: a gpu that still polls over PCIe can hang on that. */
 static void dma_reset(void) {
+  uint8_t active = REG_NVME_CMD_STATUS_50;
   REG_NVME_DOORBELL |= NVME_DOORBELL_BIT0;
   REG_USB_MSC_CFG |= USB_MSC_CFG_ENABLE;
   REG_NVME_DOORBELL |= NVME_DOORBELL_BIT3;
   REG_NVME_DOORBELL &= (uint8_t)~NVME_DOORBELL_BIT0;
   REG_USB_MSC_CFG &= (uint8_t)~USB_MSC_CFG_ENABLE;
   REG_NVME_DOORBELL &= (uint8_t)~NVME_DOORBELL_BIT3;
-  REG_PCIE_TUNNEL_CFG |= PCIE_TLP_CTRL_DMA_RESET;
-  REG_PCIE_TUNNEL_CFG &= (uint8_t)~PCIE_TLP_CTRL_DMA_RESET;
+  if (active) {
+    REG_PCIE_TUNNEL_CFG |= PCIE_TLP_CTRL_DMA_RESET;
+    REG_PCIE_TUNNEL_CFG &= (uint8_t)~PCIE_TLP_CTRL_DMA_RESET;
+  }
 }
 
 /*=== Programs of the host ===*/
