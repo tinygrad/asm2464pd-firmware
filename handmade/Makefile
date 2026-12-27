@@ -12,7 +12,7 @@ CFLAGS += --no-xinit-opt
 CFLAGS += -DGIT_VERSION='"$(shell git rev-parse --short=8 HEAD)-$(if $(shell git status --porcelain),DIRTY,CLEAN)"'
 
 # Memory model settings
-LDFLAGS = --code-loc 0x0000 --code-size 0x10000
+LDFLAGS = --code-loc 0x0000 --code-size 0x4000  # programs of the host are from 0x4000
 LDFLAGS += --xram-loc 0x0000 --xram-size 0x10000
 LDFLAGS += --iram-size 0x100
 
@@ -49,7 +49,7 @@ $(BUILD_DIR):
 	mkdir -p $(BUILD_DIR)
 
 # Assemble startup code
-$(CRT0_OBJ): $(CRT0_SRC) | $(OBJ_DIR)
+$(CRT0_OBJ): $(CRT0_SRC) $(SRC_DIR)/tlp.s | $(OBJ_DIR)
 	$(AS) -l -o -s $<
 	mv $(SRC_DIR)/crt0.rel $(CRT0_OBJ)
 	-mv $(SRC_DIR)/crt0.lst $(OBJ_DIR)/ 2>/dev/null || true

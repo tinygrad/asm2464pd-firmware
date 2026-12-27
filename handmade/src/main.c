@@ -11,6 +11,8 @@
 __sfr __at(0x93) DPX;   /* DPTR bank select — DPX=1 accesses internal PHY regs */
 __sfr __at(0xA8) IE;
 __sfr __at(0x88) TCON;
+__sfr __at(0x87) PCON;  /* bit 4: MOVX writes go to CODE RAM */
+__sfr __at(0xA0) P2;    /* page of MOVX @Ri */
 
 #define IE_EA   0x80
 #define IE_EX1  0x04
@@ -184,6 +186,49 @@ static void usb_rxpll_calibrate(void) {
   uart_puts("[CDRV fail]\n");
 }
 
+/* A USB reset or a killed host leaves the C4xx DMA active, or idle with packets nobody took; cycle its buffer.
+ * Its bridge only when active: a gpu that still polls over PCIe can hang on that. */
+static void dma_reset(void) {
+  uint8_t active = REG_NVME_CMD_STATUS_50;
+  REG_NVME_DOORBELL |= NVME_DOORBELL_BIT0;
+  REG_USB_MSC_CFG |= USB_MSC_CFG_ENABLE;
+  REG_NVME_DOORBELL |= NVME_DOORBELL_BIT3;
+  REG_NVME_DOORBELL &= (uint8_t)~NVME_DOORBELL_BIT0;
+  REG_USB_MSC_CFG &= (uint8_t)~USB_MSC_CFG_ENABLE;
+  REG_NVME_DOORBELL &= (uint8_t)~NVME_DOORBELL_BIT3;
+  if (active) {
+    REG_PCIE_TUNNEL_CFG |= PCIE_TLP_CTRL_DMA_RESET;
+    REG_PCIE_TUNNEL_CFG &= (uint8_t)~PCIE_TLP_CTRL_DMA_RESET;
+  }
+}
+
+/*=== Programs of the host ===*/
+
+static volatile uint8_t run_req;  // 1: a program has to run, 2: it runs.  The next request clears it
+
+static void load_data(uint16_t addr, uint8_t code) {
+  uint16_t n = ((uint16_t)REG_USB_SETUP_WLEN_H << 8) | REG_USB_SETUP_WLEN_L;
+  if (code) PCON |= 0x10;
+  for (uint16_t i = 0; i < n; i++) XDATA_REG8(addr + i) = DESC_BUF[i];
+  PCON &= (uint8_t)~0x10;
+}
+
+static void run_program(void) {
+  uint16_t addr = ((uint16_t)REG_USB_SETUP_WVAL_H << 8) | REG_USB_SETUP_WVAL_L;
+  uint16_t args = ((uint16_t)REG_USB_SETUP_WIDX_H << 8) | REG_USB_SETUP_WIDX_L;
+  run_req = 2;
+  P2 = 0x5C;  // its external stack is at 0x5C00
+  ((void (*)(uint16_t))addr)(args);
+  IE &= (uint8_t)~IE_EA;
+  if (run_req == 2) {
+    REG_USB_DMA_TRIGGER = USB_DMA_STATUS_COMPLETE;
+    usb_send_zlp();
+  } else {
+    dma_reset();  // the host gave up on it
+  }
+  IE |= IE_EA;
+}
+
 /*=== USB Control Handler ===*/
 
 static void handle_usb_control(void) {
@@ -193,6 +238,7 @@ static void handle_usb_control(void) {
     uint8_t bmReq, bReq, wValL, wValH;
     uint16_t wLen;
     REG_USB_CTRL_PHASE = USB_CTRL_PHASE_SETUP;
+    run_req = 0;
     bmReq = REG_USB_SETUP_BMREQ; bReq = REG_USB_SETUP_BREQ;
     wValL = REG_USB_SETUP_WVAL_L; wValH = REG_USB_SETUP_WVAL_H;
     wLen = ((uint16_t)REG_USB_SETUP_WLEN_H << 8) | REG_USB_SETUP_WLEN_L;
@@ -235,17 +281,7 @@ static void handle_usb_control(void) {
       dma_dwords = 0;
       usb_send_zlp();
     } else if (bmReq == USB_SETUP_DIR_HOST_TO_DEV && bReq == USB_REQ_SET_CONFIGURATION) {
-      /* USB reset leaves the C4xx DMA active; cycle its buffer and bridge. */
-      if (REG_NVME_CMD_STATUS_50 != 0) {
-        REG_NVME_DOORBELL |= NVME_DOORBELL_BIT0;
-        REG_USB_MSC_CFG |= USB_MSC_CFG_ENABLE;
-        REG_NVME_DOORBELL |= NVME_DOORBELL_BIT3;
-        REG_NVME_DOORBELL &= (uint8_t)~NVME_DOORBELL_BIT0;
-        REG_USB_MSC_CFG &= (uint8_t)~USB_MSC_CFG_ENABLE;
-        REG_NVME_DOORBELL &= (uint8_t)~NVME_DOORBELL_BIT3;
-        REG_PCIE_TUNNEL_CFG |= PCIE_TLP_CTRL_DMA_RESET;
-        REG_PCIE_TUNNEL_CFG &= (uint8_t)~PCIE_TLP_CTRL_DMA_RESET;
-      }
+      dma_reset();
       // enable USB bulk mode (bypass MSC)
       REG_USB_MSC_CFG = 0x00;
       // clearn bulk endpoints
@@ -255,6 +291,7 @@ static void handle_usb_control(void) {
       usb_send_zlp();
       uart_puts("[*** SET CONFIG ***]\n");
     } else if (bmReq == (USB_SETUP_DIR_HOST_TO_DEV | USB_SETUP_RECIP_INTERFACE) && bReq == USB_REQ_SET_INTERFACE) {
+      dma_reset();  // macOS sends no SET_CONFIGURATION
       REG_USB_EP_CFG2 = USB_EP_CFG2_CLEAR_IN;
       REG_USB_EP_CFG2 = USB_EP_CFG2_CLEAR_OUT;
       dma_dwords = 0;
@@ -327,6 +364,9 @@ static void handle_usb_control(void) {
       *   DATA_OUT: 12 bytes = addr_lo[4 LE] + addr_hi[4 LE] + value[4 LE] */
       /* Don't configure yet — wait for DATA_OUT phase.
        * SETUP params (wValue/wIndex) are readable from registers in DATA_OUT. */
+    } else if (bmReq == (USB_SETUP_DIR_HOST_TO_DEV | USB_SETUP_TYPE_VENDOR) && (bReq == 0xF4 || bReq == 0xF5)) {
+      /* 0xF4 OUT: data to wValue, wIndex = 1 for CODE RAM.
+       * 0xF5 OUT: data to wIndex, then call wValue with it.  Both wait for DATA_OUT. */
     } else if (bmReq == (USB_SETUP_DIR_DEV_TO_HOST | USB_SETUP_TYPE_VENDOR) && bReq == 0xF0) {
       /* 0xF0 IN: read TLP completion (mode=0 only). Returns 8 bytes. */
       uint8_t ret_status = 0xFF;
@@ -366,7 +406,7 @@ static void handle_usb_control(void) {
     REG_USB_CTRL_PHASE = USB_CTRL_PHASE_STAT_OUT;
   } else if (phase & USB_CTRL_PHASE_DATA_IN || phase & USB_CTRL_PHASE_STAT_IN) {
     // USB_CTRL_PHASE_DATA_IN on USB 2.0, USB_CTRL_PHASE_STAT_IN on USB 3.0
-    if (phase & USB_CTRL_PHASE_STAT_IN) REG_USB_DMA_TRIGGER = USB_DMA_STATUS_COMPLETE;
+    if (phase & USB_CTRL_PHASE_STAT_IN && REG_USB_SETUP_BREQ != 0xF5) REG_USB_DMA_TRIGGER = USB_DMA_STATUS_COMPLETE;
     if (REG_USB_SETUP_BMREQ == (USB_SETUP_DIR_HOST_TO_DEV | USB_SETUP_TYPE_VENDOR) &&
         REG_USB_SETUP_BREQ == 0xF0) {
       /* 0xF0 DATA_OUT: 12 bytes at DESC_BUF (0x9E00).
@@ -420,6 +460,12 @@ static void handle_usb_control(void) {
         }
       }
       usb_send_zlp();
+    } else if (REG_USB_SETUP_BMREQ == (USB_SETUP_DIR_HOST_TO_DEV | USB_SETUP_TYPE_VENDOR) && REG_USB_SETUP_BREQ == 0xF4) {
+      load_data(((uint16_t)REG_USB_SETUP_WVAL_H << 8) | REG_USB_SETUP_WVAL_L, REG_USB_SETUP_WIDX_L);
+      usb_send_zlp();
+    } else if (REG_USB_SETUP_BMREQ == (USB_SETUP_DIR_HOST_TO_DEV | USB_SETUP_TYPE_VENDOR) && REG_USB_SETUP_BREQ == 0xF5) {
+      load_data(((uint16_t)REG_USB_SETUP_WIDX_H << 8) | REG_USB_SETUP_WIDX_L, 0);
+      run_req = 1;  // the main loop acks it
     }
     REG_USB_CTRL_PHASE = USB_CTRL_PHASE_DATA_IN | USB_CTRL_PHASE_STAT_IN;
   } else if (phase & USB_CTRL_PHASE_DATA_OUT) {
@@ -540,9 +586,6 @@ void main(void) {
   flash_init();
 
   usb_phy_tune();
-  REG_CPU_CTRL_CA81 = 0x0E;                    // clear bit 0, required before RXPLL reset
-  REG_CPU_MODE_NEXT = 0x21;
-  usb_rxpll_calibrate();
 
   // PCIe TLP engine values that don't change + tuning
   REG_PCIE_TLP_CTRL   = 0x01;
@@ -552,6 +595,9 @@ void main(void) {
 
   // PCIe power on for backwards compatibility, can be removed
   pcie_power_on();
+
+  // only once the PCIe link has trained: an RXPLL reset before that wedges the LTSSM in Config (0x4C)
+  usb_rxpll_calibrate();
 
   // Bring USB up. force_usb2=0: try SS first, fall back via LINK_EVENT.
   usb_init_controller(0);
@@ -564,6 +610,7 @@ void main(void) {
 
   while (1) {
     // DO NOT PUT ANYTHING HERE, EVERYTHING SHOULD BE HANDLED IN INTERRUPTS
+    if (run_req == 1) run_program();  // except programs of the host, they can be long
   }
 }
 

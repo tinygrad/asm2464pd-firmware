@@ -11,6 +11,7 @@
     ; ISR function symbols
     .globl  _int0_isr
     .globl  _int1_isr
+    .globl  __start__stack
 
 ; Interrupt vectors in absolute area
     .area   VECTOR  (ABS,CODE)
@@ -30,6 +31,18 @@ __ext0_vector:
 __ext1_vector:
     ljmp    _int1_isr
 
+; Calls of the programs of the host: their addresses stay
+    .org    0x0020
+    ljmp    _tlp_r4
+    ljmp    _tlp_w4
+    ljmp    _tlp_write
+    ljmp    _tlp_read
+
+    ; at 0x18: _spx, _bpx and _bp of these programs
+    .area   REG_BANK_3 (REL,OVR,DATA)
+_spx:
+    .ds     3
+
 ; Startup code in relocatable area
     .area   HOME    (CODE)
 __sdcc_program_startup:
@@ -41,7 +54,7 @@ clear_ram_loop:
     djnz    r0, clear_ram_loop
 
     ; Initialize stack pointer
-    mov     sp, #0x72
+    mov     sp, #(__start__stack - 1)   ; programs of the host need all there is
 
     ; Initialize DPX = 0 (bank 0)
     mov     0x96, #0x00
@@ -52,3 +65,4 @@ clear_ram_loop:
     .area   GSINIT  (CODE)
     .area   GSFINAL (CODE)
     .area   HOME    (CODE)
+    .include "tlp.s"
