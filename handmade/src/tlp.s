@@ -120,7 +120,7 @@ _tlp_fetch:
 _tlp_copy:
     mov     r3, #0x60
 
-; r7 r6 is n + 3, with one more in r7 for the djnz, and loses 4 per dword
+; n is in bytes: r7 r6 is n + 3, with one more in r7 for the djnz, and loses 4 per dword
 tlp_move:
     lcall   tlp_addr
     mov     a, _spx
