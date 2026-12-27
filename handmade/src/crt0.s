@@ -35,8 +35,8 @@ __ext1_vector:
     .org    0x0020
     ljmp    _tlp_r4
     ljmp    _tlp_w4
-    ljmp    _tlp_copy
-    ljmp    _tlp_fetch
+    ljmp    _tlp_write
+    ljmp    _tlp_read
 
     ; at 0x18: _spx, _bpx and _bp of these programs
     .area   REG_BANK_3 (REL,OVR,DATA)

@@ -111,13 +111,13 @@ tlp_go:
     movx    @r0, a
     ret
 
-; void tlp_fetch(uint64_t addr, __xdata uint32_t *dst, uint16_t n)
-_tlp_fetch:
+; void tlp_read(uint64_t addr, __xdata uint32_t *dst, uint16_t n)
+_tlp_read:
     mov     r3, #0x20
     sjmp    tlp_move
 
-; void tlp_copy(uint64_t addr, __xdata uint32_t *src, uint16_t n)
-_tlp_copy:
+; void tlp_write(uint64_t addr, __xdata uint32_t *src, uint16_t n)
+_tlp_write:
     mov     r3, #0x60
 
 ; n is in bytes: r7 r6 is n + 3, with one more in r7 for the djnz, and loses 4 per dword
