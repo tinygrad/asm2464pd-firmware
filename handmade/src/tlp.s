@@ -68,12 +68,17 @@ tlp_get_poll:
     djnz    r1, tlp_get_poll
     djnz    r2, tlp_get_poll
 tlp_get_done:
-    mov     r0, #0x23
     xrl     a, #2
+    mov     r2, a
+    mov     r0, #0x2A               ; the status of the completion
+    movx    a, @r0
+    anl     a, #0xE0
+    orl     a, r2
     jz      tlp_get_ok
     mov     a, #0xFF
 tlp_get_ok:
     mov     r2, a
+    mov     r0, #0x23
     ret
 
 ; void tlp_w4(uint64_t addr, uint32_t val)
