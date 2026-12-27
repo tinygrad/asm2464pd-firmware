@@ -186,6 +186,20 @@ static void usb_rxpll_calibrate(void) {
   uart_puts("[CDRV fail]\n");
 }
 
+/* A USB reset or a killed host leaves the C4xx DMA active; cycle its buffer and bridge. */
+static void dma_reset(void) {
+  if (REG_NVME_CMD_STATUS_50 != 0) {
+    REG_NVME_DOORBELL |= NVME_DOORBELL_BIT0;
+    REG_USB_MSC_CFG |= USB_MSC_CFG_ENABLE;
+    REG_NVME_DOORBELL |= NVME_DOORBELL_BIT3;
+    REG_NVME_DOORBELL &= (uint8_t)~NVME_DOORBELL_BIT0;
+    REG_USB_MSC_CFG &= (uint8_t)~USB_MSC_CFG_ENABLE;
+    REG_NVME_DOORBELL &= (uint8_t)~NVME_DOORBELL_BIT3;
+    REG_PCIE_TUNNEL_CFG |= PCIE_TLP_CTRL_DMA_RESET;
+    REG_PCIE_TUNNEL_CFG &= (uint8_t)~PCIE_TLP_CTRL_DMA_RESET;
+  }
+}
+
 /*=== Programs of the host ===*/
 
 static volatile uint8_t run_req;  // 1: a program has to run, 2: it runs.  The next request clears it
@@ -204,9 +218,11 @@ static void run_program(void) {
   P2 = 0x5C;  // its external stack is at 0x5C00
   ((void (*)(uint16_t))addr)(args);
   IE &= (uint8_t)~IE_EA;
-  if (run_req == 2) {  // else the host gave up on it
+  if (run_req == 2) {
     REG_USB_DMA_TRIGGER = USB_DMA_STATUS_COMPLETE;
     usb_send_zlp();
+  } else {
+    dma_reset();  // the host gave up on it
   }
   IE |= IE_EA;
 }
@@ -263,17 +279,7 @@ static void handle_usb_control(void) {
       dma_dwords = 0;
       usb_send_zlp();
     } else if (bmReq == USB_SETUP_DIR_HOST_TO_DEV && bReq == USB_REQ_SET_CONFIGURATION) {
-      /* USB reset leaves the C4xx DMA active; cycle its buffer and bridge. */
-      if (REG_NVME_CMD_STATUS_50 != 0) {
-        REG_NVME_DOORBELL |= NVME_DOORBELL_BIT0;
-        REG_USB_MSC_CFG |= USB_MSC_CFG_ENABLE;
-        REG_NVME_DOORBELL |= NVME_DOORBELL_BIT3;
-        REG_NVME_DOORBELL &= (uint8_t)~NVME_DOORBELL_BIT0;
-        REG_USB_MSC_CFG &= (uint8_t)~USB_MSC_CFG_ENABLE;
-        REG_NVME_DOORBELL &= (uint8_t)~NVME_DOORBELL_BIT3;
-        REG_PCIE_TUNNEL_CFG |= PCIE_TLP_CTRL_DMA_RESET;
-        REG_PCIE_TUNNEL_CFG &= (uint8_t)~PCIE_TLP_CTRL_DMA_RESET;
-      }
+      dma_reset();
       // enable USB bulk mode (bypass MSC)
       REG_USB_MSC_CFG = 0x00;
       // clearn bulk endpoints
@@ -283,6 +289,7 @@ static void handle_usb_control(void) {
       usb_send_zlp();
       uart_puts("[*** SET CONFIG ***]\n");
     } else if (bmReq == (USB_SETUP_DIR_HOST_TO_DEV | USB_SETUP_RECIP_INTERFACE) && bReq == USB_REQ_SET_INTERFACE) {
+      dma_reset();  // macOS sends no SET_CONFIGURATION
       REG_USB_EP_CFG2 = USB_EP_CFG2_CLEAR_IN;
       REG_USB_EP_CFG2 = USB_EP_CFG2_CLEAR_OUT;
       dma_dwords = 0;
