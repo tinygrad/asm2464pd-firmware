@@ -31,10 +31,14 @@ __ext0_vector:
 __ext1_vector:
     ljmp    _int1_isr
 
-    ; What programs of the host link with: calls, then _spx, _bpx and _bp
+; Calls of the programs of the host: their addresses stay
     .org    0x0020
-    .dw     _tlp_r4, _tlp_w4, _tlp_copy, _tlp_fetch, _spx, _spx + 1, _spx + 2
+    ljmp    _tlp_r4
+    ljmp    _tlp_w4
+    ljmp    _tlp_copy
+    ljmp    _tlp_fetch
 
+    ; at 0x18: _spx, _bpx and _bp of these programs
     .area   REG_BANK_3 (REL,OVR,DATA)
 _spx:
     .ds     3

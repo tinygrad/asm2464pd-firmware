@@ -302,16 +302,15 @@ static void handle_usb_control(void) {
       usb_send_data(sizeof(hw_status_t));
     } else if (bmReq == (USB_SETUP_DIR_DEV_TO_HOST | USB_SETUP_TYPE_VENDOR) && bReq == 0xE4) {
       /* Vendor read XDATA via control.  wValue=addr, wLength=size.
-       * wIndex high byte selects bank (0=normal, 1=PHY/switch via DPX), low = 1 reads CODE. */
+       * wIndex high byte selects bank (0=normal, 1=PHY/switch via DPX). */
       uint16_t addr = ((uint16_t)wValH << 8) | wValL;
       uint8_t bank = REG_USB_SETUP_WIDX_H;
-      uint8_t code = REG_USB_SETUP_WIDX_L;
       uint16_t maxlen = is_usb2 ? 64 : 512;
       uint16_t rlen = (wLen > maxlen) ? maxlen : wLen;
       uint16_t vi;
       for (vi = 0; vi < rlen; vi++) {
         if (bank) DPX = bank;
-        uint8_t val = code ? CODE8(addr + vi) : XDATA_REG8(addr + vi);
+        uint8_t val = XDATA_REG8(addr + vi);
         if (bank) DPX = 0x00;
         DESC_BUF[vi] = val;
       }
